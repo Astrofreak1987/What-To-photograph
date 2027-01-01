@@ -1,0 +1,14 @@
+rules_version = '2';
+// Cada persona solo puede leer, guardar y borrar su propio documento.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /usuarios/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['datos', 't'])
+        && request.resource.data.datos is string
+        && request.resource.data.datos.size() < 400000
+        && request.resource.data.t is timestamp;
+    }
+  }
+}

@@ -72,6 +72,7 @@ dialog{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding
 #fph{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-bottom:1px solid var(--line)}#fph h3{font-size:19px}#fpl{overflow:auto;overscroll-behavior:contain;padding:8px;display:grid;gap:6px;grid-auto-rows:max-content}
 #fpl button{display:grid;grid-template-columns:108px minmax(0,1fr);gap:12px;align-items:center;width:100%;text-align:start;padding:6px 10px;background:var(--bg);line-height:1.25}#fpl small{display:block;font-weight:400;font-size:13px;color:var(--mut);margin-top:3px}#fpl [aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}#fpl [data-v="+"]{display:block;padding:12px;text-align:center}#fpl p{padding:4px 6px 6px}
 #fd{width:min(440px,calc(100vw - 32px));height:fit-content;max-height:calc(100dvh - 32px);margin:16px auto auto;overflow:auto;background:var(--pan);border:1px solid var(--line);border-radius:14px}#fd[open]{display:block}#fd::backdrop{background:#000a}#ff,#fc{display:grid;gap:14px}#ff{padding:18px}#ff input{background:var(--bg)}#mio:empty{display:none}
+#cu{width:min(440px,calc(100vw - 32px));height:fit-content;max-height:calc(100dvh - 32px);margin:16px auto auto;overflow:auto;background:var(--pan);border:1px solid var(--line);border-radius:14px}#cu[open]{display:block}#cu::backdrop{background:#000a}#cuf{display:grid;gap:14px;padding:18px}#cuf input{background:var(--bg)}#cut{overflow-wrap:anywhere}#cue:empty{display:none}@media(max-width:560px){header .w:has(#cub){flex-wrap:wrap}}
 .ids{font-size:14px;color:var(--mut);overflow-wrap:anywhere}.big{font:600 19px/1.3 "Red Hat Display",sans-serif}
 .tag{font-size:14px;font-weight:600}.cur{display:block;width:100%;height:74px}
 [hidden]{display:none!important}details .g{margin-top:8px}
@@ -4791,7 +4792,8 @@ try{une(JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const pone=()=>{if(S.mode=='plan')S.mode='night';if(!(S.v>=2)){S.v=2;S.types+='G';S.sort='size';S.cer=''}if(S.v<3){S.v=3;S.types+='AK'}if(S.v<4){S.v=4;S.sort='alt'}};pone();
 /* al abrir la página manda siempre la altitud; otro orden vale mientras siga abierta */
 S.sort='alt';
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let cta=null;/* avisa a la cuenta, si la hay, de que algo ha cambiado */
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}cta?.()};
 
 /* --- astronomía --- */
 const jd=t=>t/864e5+2440587.5,mod=(a,b)=>(a%b+b)%b;
@@ -24821,6 +24823,81 @@ function abre(o){const p=plan();eo=o||(p.includes(eo)?eo:p[0])||null;if(!$('ed')
  $('ed2').innerHTML=eo.win?(EN?`Night of ${fd()}${S.zon?', in the '+zt():''}: from ${hm(N.ts[eo.win[0]])} to ${hm(N.ts[eo.win[1]])}, maximum ${n0(eo.max)}°.${lunaT(eo)}`:`Noche del ${S.date.split('-').reverse().join('/')}${S.zon?', al '+zt():''}: de ${hm(N.ts[eo.win[0]])} a ${hm(N.ts[eo.win[1]])}, máximo ${n0(eo.max)}°.${lunaT(eo)}`):(EN?`On the night of ${fd()} it doesn’t get above ${S.min}° in a dark sky${enz()}.`:`La noche del ${S.date.split('-').reverse().join('/')} no pasa de ${S.min}° con cielo oscuro${S.zon?' al '+zt():''}.`);
  pinta();$('et').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'center'})}
 const guarda=e=>{S.enc[eo.id]=e;mueve()},fija=()=>{save();const b=$('et').querySelector('.on svg');if(b)b.outerHTML=mini(eo)};
+/* --- cuenta: correo y contraseña en Firebase, para llevar los favoritos a cualquier dispositivo.
+   Con FB vacío no aparece nada. La clave web de Firebase es pública: quien protege los datos es firestore.rules --- */
+const FB={key:'',pid:''},KC='nebulosas-cuenta';
+function cuenta(){
+ if(!FB.key||!FB.pid||window.top!==window)return;
+ let ses=null,idt='',cad=0,cola=Promise.resolve(),rel=0,modo='in',aviso='';
+ try{ses=JSON.parse(localStorage.getItem(KC))}catch{}
+ const guses=()=>{try{ses?localStorage.setItem(KC,JSON.stringify(ses)):localStorage.removeItem(KC)}catch{}};
+ const ERR={EMAIL_EXISTS:LL('Ya hay una cuenta con ese correo. Entra con tu contraseña.','There is already an account with that email. Sign in with your password.'),INVALID_EMAIL:LL('Ese correo no es válido.','That email isn’t valid.'),MAL:LL('El correo o la contraseña no son correctos.','The email or password is incorrect.'),WEAK_PASSWORD:LL('Elige una contraseña más larga.','Choose a longer password.'),PASSWORD_DOES_NOT_MEET_REQUIREMENTS:LL('Elige una contraseña más segura.','Choose a stronger password.'),TOO_MANY_ATTEMPTS_TRY_LATER:LL('Demasiados intentos. Espera unos minutos.','Too many attempts. Wait a few minutes.'),USER_DISABLED:LL('Esta cuenta está desactivada.','This account is disabled.'),RED:LL('No hay conexión. Inténtalo de nuevo.','There is no connection. Try again.')};
+ ERR.INVALID_LOGIN_CREDENTIALS=ERR.EMAIL_NOT_FOUND=ERR.INVALID_PASSWORD=ERR.MAL;
+ const dice=e=>ERR[e.cod]||LL('No se ha podido completar. Inténtalo más tarde.','That didn’t work. Try again later.');
+ const pide=async(url,o)=>{let r;try{r=await fetch(url,{...o,signal:AbortSignal.timeout(15000)})}catch{throw{cod:'RED'}}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw{http:r.status,cod:String(j.error?.message||'').split(' ')[0],est:j.error?.status};return j};
+ const auth=(m,b)=>pide(`https://identitytoolkit.googleapis.com/v1/accounts:${m}?key=${FB.key}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+ const toma=j=>{idt=j.idToken;cad=Date.now()+j.expiresIn*1e3;ses={u:j.localId,m:j.email,r:j.refreshToken};guses()};
+ const token=async()=>{if(idt&&cad>Date.now()+6e4)return idt;
+  const j=await pide(`https://securetoken.googleapis.com/v1/token?key=${FB.key}`,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:ses.r})}).catch(e=>{if(e.http==400)e.fin=1;throw e});
+  idt=j.id_token;cad=Date.now()+j.expires_in*1e3;ses.r=j.refresh_token;guses();return idt};
+ const RD=`projects/${FB.pid}/databases/(default)/documents`,doc=async(q='/usuarios/'+ses.u,o={})=>pide(`https://firestore.googleapis.com/v1/${RD}${q}`,{...o,headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/json'}});
+ /* lo que se guarda: la lista y el encuadre de cada favorito; nunca los lugares */
+ const num=(v,d)=>Number.isFinite(+v)?+v:d,limpia=x=>{const p=[...new Set((Array.isArray(x?.p)?x.p:[]).filter(k=>typeof k=='string'&&k.length<80))].slice(0,3000),e={};
+  for(const k of p){const c=x.e?.[k];if(c)e[k]={x:num(c.x,0),y:num(c.y,0),r:num(c.r,0),...Array.isArray(c.v)?{v:[num(c.v[0],0),num(c.v[1],0),num(c.v[2],1)||1]}:{}}}return{p,e}};
+ const mios=()=>limpia({p:S.plan,e:S.enc}),base=()=>S.cta?.u==ses?.u?limpia(S.cta):{p:[],e:{}},J=JSON.stringify;
+ /* mezcla a tres bandas: lo que se ha añadido, quitado o encuadrado aquí desde la última vez, sobre lo que haya en la cuenta */
+ const une3=(b,l,r)=>{const p=r.p.filter(k=>!b.p.includes(k)||l.p.includes(k)).concat(l.p.filter(k=>!r.p.includes(k)&&!b.p.includes(k))),e={};
+  for(const k of p){const v=l.e[k]&&J(l.e[k])!=J(b.e[k])?l.e[k]:r.e[k]||l.e[k];if(v)e[k]=v}return{p,e}};
+ const sinc1=async()=>{if(!ses)return;const u=ses.u;
+  for(let i=0;;i++){let d=null;try{d=await doc()}catch(e){if(e.http!=404)throw e}
+   let r={p:[],e:{}};try{r=limpia(JSON.parse(d.fields.datos.stringValue))}catch{}
+   const l=mios(),m=une3(d?base():{p:[],e:{}},l,r);
+   if(J(m)!=J(l)){S.plan=m.p;S.enc={...S.enc,...m.e};all(1);if($('ed').open)tira()}
+   if(!d||J(m)!=J(r))try{await doc(':commit',{method:'POST',body:J({writes:[{update:{name:`${RD}/usuarios/${u}`,fields:{datos:{stringValue:J(m)},t:{timestampValue:new Date().toISOString()}}},currentDocument:d?{updateTime:d.updateTime}:{exists:false}}]})})}
+    catch(e){if(i<3&&(e.http==409||e.est=='FAILED_PRECONDITION'))continue;throw e}
+   S.cta={u,...m};save();return}};
+ const sale=t=>{ses=null;idt='';delete S.cta;guses();save();aviso=t||'';modo='in';pon()};
+ const enfila=f=>{const p=cola.then(f);cola=p.catch(()=>{});return p};
+ const sinc=()=>enfila(async()=>{try{await sinc1();if(ses)est(LL('Favoritos guardados en tu cuenta.','Favorites saved to your account.'))}catch(e){if(e.fin){sale(LL('La sesión ha caducado. Vuelve a entrar: tus favoritos siguen en este dispositivo.','Your session has expired. Sign in again: your favorites are still on this device.'));return}est(e.cod=='RED'?LL('Sin conexión. Se guardarán en tu cuenta cuando vuelva.','Offline. They will be saved to your account once you reconnect.'):LL('No se han podido guardar en tu cuenta. Se volverá a intentar.','They couldn’t be saved to your account. It will be tried again.'));throw e}});
+ cta=()=>{if(ses&&J(mios())!=J(base())){clearTimeout(rel);rel=setTimeout(()=>sinc().catch(()=>{}),1500)}};
+ /* ventana */
+ const b=document.createElement('button');b.id='cub';b.setAttribute('aria-haspopup','dialog');document.querySelector('.hb').prepend(b);
+ const w=document.createElement('dialog');w.id='cu';w.setAttribute('aria-labelledby','cuh');document.body.append(w);
+ w.innerHTML=`<form id="cuf" novalidate><h2 id="cuh"></h2><p id="cut"></p><label id="cul">${LL('Correo','Email')}<input id="cum" type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label id="cuk">${LL('Contraseña','Password')}<input id="cup" type="password" name="password"></label><p id="cue" role="status"></p><button id="cuo" class="on"></button><div class="row"><button type="button" id="cua"></button><button type="button" id="cur"></button><button type="button" id="cux">${LL('Cerrar','Close')}</button></div><p class="note" id="cun"></p></form>`;
+ const est=(t,mal)=>{$('cue').textContent=t;$('cue').className=mal?'err':'note'};
+ /* modos: in entrar, up crear, ol contraseña olvidada, mi cuenta abierta, de borrar la cuenta */
+ const pon=()=>{if(ses&&modo!='de')modo='mi';
+  const[h,t,o,a,r]={in:[LL('Entrar','Sign in'),LL('Entra para tener tus favoritos en todos tus dispositivos.','Sign in to have your favorites on all your devices.'),LL('Entrar','Sign in'),LL('Crear cuenta','Create account'),LL('He olvidado la contraseña','I forgot my password')],
+   up:[LL('Crear cuenta','Create account'),LL('Los favoritos que ya tienes aquí se guardarán en ella. La contraseña, de 8 caracteres o más.','The favorites you already have here will be saved to it. Use a password of 8 characters or more.'),LL('Crear cuenta','Create account'),LL('Ya tengo cuenta','I already have an account'),''],
+   ol:[LL('Contraseña olvidada','Forgotten password'),LL('Te enviaremos un correo para poner una nueva.','We’ll email you a link to set a new one.'),LL('Enviar correo','Send email'),LL('Volver','Back'),''],
+   mi:[LL('Tu cuenta','Your account'),ses?.m,LL('Guardar ahora','Save now'),LL('Salir','Sign out'),LL('Borrar la cuenta','Delete account')],
+   de:[LL('Borrar la cuenta','Delete account'),LL('Se borran tu correo y los favoritos guardados en la cuenta. Los de este dispositivo se quedan. Escribe tu contraseña para confirmar.','Your email and the favorites saved in the account are deleted. Those on this device stay. Enter your password to confirm.'),LL('Borrar definitivamente','Delete permanently'),LL('Volver','Back'),'']}[modo];
+  $('cuh').textContent=h;$('cut').textContent=t;$('cuo').textContent=o;$('cua').textContent=a;$('cur').textContent=r;$('cur').hidden=!r;
+  $('cul').hidden=!'in up ol'.includes(modo);$('cuk').hidden=!'in up de'.includes(modo);$('cup').value='';$('cup').autocomplete=modo=='up'?'new-password':'current-password';
+  $('cun').hidden=modo!='up';$('cun').textContent=LL('Guardamos tu correo, tus favoritos y sus encuadres en Firebase, un servicio de Google, solo para esto. La contraseña la custodia Firebase y nadie puede verla. Puedes borrar la cuenta aquí cuando quieras.','We store your email, your favorites and their framing in Firebase, a Google service, for this purpose only. Firebase keeps the password and nobody can see it. You can delete the account here at any time.');
+  est(aviso);aviso='';b.textContent=ses?LL('Mi cuenta','My account'):LL('Entrar','Sign in')};
+ const va=m=>{modo=m;pon();(!$('cul').hidden?$('cum'):!$('cuk').hidden?$('cup'):$('cuo')).focus()};
+ const haz=async f=>{const q=w.querySelectorAll('button:not(#cux)');q.forEach(x=>x.disabled=true);est(LL('Un momento…','One moment…'));try{await f()}catch(e){if(ses||!e.fin)est(dice(e),1)}finally{q.forEach(x=>x.disabled=false)}};
+ b.onclick=()=>{pon();w.showModal();if(!ses)$('cum').focus()};$('cux').onclick=()=>w.close();w.onclose=()=>{if(modo!='mi')modo='in';$('cup').value=''};
+ $('cur').onclick=()=>va(ses?'de':'ol');
+ $('cua').onclick=()=>{if(modo=='de')return va('mi');if(modo!='mi')return va(modo=='in'?'up':'in');
+  /* al salir se guarda antes y se quitan de aquí, para que no acaben en la cuenta del siguiente que entre */
+  haz(async()=>{clearTimeout(rel);await sinc();if(!ses)return;for(const k of S.plan)delete S.enc[k];S.plan=[];sale(LL('Has salido. Tus favoritos están en tu cuenta.','You have signed out. Your favorites are in your account.'));all(1)})};
+ $('cuf').onsubmit=e=>{e.preventDefault();const email=$('cum').value.trim(),password=$('cup').value;
+  if(!$('cul').hidden&&!/^\S+@\S+\.\S+$/.test(email)){est(ERR.INVALID_EMAIL,1);$('cum').focus();return}
+  if(!$('cuk').hidden&&(modo=='up'?password.length<8:!password)){est(modo=='up'?LL('La contraseña necesita 8 caracteres o más.','The password needs 8 characters or more.'):LL('Escribe tu contraseña.','Enter your password.'),1);$('cup').focus();return}
+  haz(async()=>{
+   if(modo=='mi')return sinc();
+   if(modo=='ol'){await auth('sendOobCode',{requestType:'PASSWORD_RESET',email}).catch(e=>{if(e.cod!='EMAIL_NOT_FOUND')throw e});est(LL('Si hay una cuenta con ese correo, te llegará un mensaje. Mira también en el correo no deseado.','If there is an account with that email, you’ll get a message. Check your spam folder too.'));return}
+   if(modo=='de'){const j=await auth('signInWithPassword',{email:ses.m,password,returnSecureToken:true});clearTimeout(rel);
+    return enfila(async()=>{toma(j);await doc(undefined,{method:'DELETE'});await auth('delete',{idToken:idt});sale(LL('Cuenta borrada.','Account deleted.'))})}
+   const j=await auth(modo=='up'?'signUp':'signInWithPassword',{email,password,returnSecureToken:true});toma(j);pon();await sinc()})};
+ addEventListener('storage',e=>{if(e.key!=KC)return;let n=null;try{n=JSON.parse(e.newValue)}catch{}if(n?.u!=ses?.u)location.reload();else if(n)ses=n});
+ const sig=()=>{if(ses&&!document.hidden)sinc().catch(()=>{})};document.addEventListener('visibilitychange',sig);addEventListener('online',sig);
+ const pie=document.querySelector('footer p:last-child');pie.textContent=pie.textContent.replace('Tus lugares, equipo y favoritos se guardan solo en este navegador.','Tus lugares y equipo se guardan solo en este navegador. Los favoritos también, salvo que entres en tu cuenta.').replace('Your places, equipment and favorites are stored only in this browser.','Your places and equipment are stored only in this browser. So are your favorites, unless you sign in to your account.');
+ pon();sig();
+}
 /* --- eventos --- */
 function start(d){
  if(d&&d.S){une(d.S);pone()}
@@ -24947,7 +25024,7 @@ function start(d){
  $('copy').onclick=async()=>{const x=LL('Plan para la noche del ','Plan for the night of ')+fd()+'\n'+plan().sort((a,b)=>(a.win?a.win[0]:999)-(b.win?b.win[0]:999)).map(o=>`${o.name} (${idv(o.id)}): ${o.win?`${hm(N.ts[o.win[0]])} ${A_} ${hm(N.ts[o.win[1]])}, ${LL('máximo','maximum')} ${n0(o.max)}°`:LL('no alcanza la altitud mínima','doesn’t reach the minimum altitude')}. ${BN[o.band]}. ${centro(o)}`).join('\n');try{await navigator.clipboard.writeText(x);$('copy').textContent=LL('Copiado',"Copied")}catch(e){$('copy').textContent=LL('No se pudo copiar',"Couldn’t copy")}setTimeout(()=>$('copy').textContent=LL('Copiar favoritos',"Copy favorites"),1800)};
  setInterval(()=>{if(S.live&&!Tm&&!sel&&!document.hidden&&!document.activeElement?.matches('input,select')&&!document.querySelector('#list details[open],dialog[open]'))all(1)},6e4);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.live)all(1)});
- all();
+ all();cuenta();
  window.__t={CG,vis:(a,b,c,t)=>{va=a;vh=b;vc=c;if(t)Tm=t;dome()},H:()=>hx,V:()=>[va,vh,vc,rot,sel],P:()=>puntos,D:pinta2,O,S:()=>S,N:()=>N,parse,alt,az,moon,sun,all};
 }
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,c:$('coord').value,q:$('q').value}));
